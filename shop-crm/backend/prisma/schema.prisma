@@ -1,0 +1,87 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum PurchaseStatus {
+  PENDING
+  PARTIAL
+  PAID
+  OVERDUE
+  CANCELLED
+  WRITTEN_OFF
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique @db.VarChar(255)
+  password  String   @db.VarChar(255)
+  name      String   @db.VarChar(100)
+  shopName  String?  @map("shop_name") @db.VarChar(150)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("users")
+}
+
+model Customer {
+  id        Int            @id @default(autoincrement())
+  name      String         @db.VarChar(150)
+  phone     String         @db.VarChar(30)
+  email     String?        @db.VarChar(255)
+  address   String?        @db.VarChar(500)
+  createdAt DateTime       @default(now()) @map("created_at")
+  updatedAt DateTime       @updatedAt @map("updated_at")
+  purchases Purchase[]
+  notes     CustomerNote[]
+
+  @@index([name])
+  @@index([phone])
+  @@map("customers")
+}
+
+model Purchase {
+  id           Int        @id @default(autoincrement())
+  customerId   Int        @map("customer_id")
+  description  String     @db.VarChar(500)
+  totalAmount  Decimal    @map("total_amount") @db.Decimal(12, 2)
+  paidAmount   Decimal    @default(0) @map("paid_amount") @db.Decimal(12, 2)
+  purchaseDate DateTime   @default(now()) @map("purchase_date")
+  dueDate      DateTime?      @map("due_date")
+  status       PurchaseStatus @default(PENDING)
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+  customer     Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  payments     Payment[]
+
+  @@index([customerId])
+  @@index([dueDate])
+  @@map("purchases")
+}
+
+model Payment {
+  id         Int      @id @default(autoincrement())
+  purchaseId Int      @map("purchase_id")
+  amount     Decimal  @db.Decimal(12, 2)
+  paidAt     DateTime @default(now()) @map("paid_at")
+  note       String?  @db.VarChar(255)
+  purchase   Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseId])
+  @@map("payments")
+}
+
+model CustomerNote {
+  id         Int      @id @default(autoincrement())
+  customerId Int      @map("customer_id")
+  content    String   @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@map("customer_notes")
+}

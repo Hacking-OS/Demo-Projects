@@ -1,0 +1,191 @@
+import { PrismaClient, Role } from "@prisma/client";
+import bcrypt from "bcryptjs";
+
+const prisma = new PrismaClient();
+
+function img(seed: string) {
+  return `https://picsum.photos/seed/${seed}/400/300`;
+}
+
+type MenuItem = {
+  name: string;
+  description: string;
+  price: number;
+  featured: boolean;
+  seed: string;
+  image?: string;
+};
+
+function itemImage(item: MenuItem) {
+  return item.image ?? img(item.seed);
+}
+
+const menu = [
+  {
+    name: "Starters",
+    sortOrder: 1,
+    items: [
+      { name: "Bruschetta Trio", description: "Tomato, olive tapenade & ricotta on toasted ciabatta", price: 9.99, featured: true, seed: "bruschetta" },
+      { name: "Crispy Calamari", description: "Lemon aioli & marinara", price: 12.5, featured: false, seed: "calamari" },
+      { name: "Soup of the Day", description: "Chef's seasonal selection", price: 7.99, featured: false, seed: "soup" },
+      { name: "Caprese Salad", description: "Fresh mozzarella, basil & balsamic glaze", price: 10.99, featured: true, seed: "caprese" },
+    ],
+  },
+  {
+    name: "Mains",
+    sortOrder: 2,
+    items: [
+      { name: "Grilled Salmon", description: "Asparagus, lemon butter & wild rice", price: 24.99, featured: true, seed: "salmon" },
+      { name: "Ribeye Steak", description: "12oz USDA choice, garlic mashed potatoes", price: 32.99, featured: true, seed: "ribeye" },
+      { name: "Chicken Parmesan", description: "House marinara, spaghetti", price: 18.99, featured: false, seed: "chicken-parm" },
+      { name: "Vegetable Risotto", description: "Seasonal vegetables & parmesan", price: 16.99, featured: false, seed: "risotto" },
+      { name: "Fish & Chips", description: "Beer-battered cod, tartar sauce", price: 17.5, featured: false, seed: "fish-chips" },
+    ],
+  },
+  {
+    name: "Pizza",
+    sortOrder: 3,
+    items: [
+      {
+        name: "Margherita",
+        description: "San Marzano tomato, fresh mozzarella, basil",
+        price: 14.99,
+        featured: true,
+        seed: "margherita",
+        image: "https://images.unsplash.com/photo-1574071318508-1cdbab80d002?w=400&h=300&fit=crop",
+      },
+      {
+        name: "Pepperoni Classic",
+        description: "Double pepperoni & mozzarella",
+        price: 16.99,
+        featured: false,
+        seed: "pepperoni",
+        image: "https://images.unsplash.com/photo-1628840042765-356cda07504e?w=400&h=300&fit=crop",
+      },
+      {
+        name: "Truffle Mushroom",
+        description: "Wild mushrooms, truffle oil, fontina",
+        price: 18.99,
+        featured: true,
+        seed: "truffle-pizza",
+        image: "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=400&h=300&fit=crop",
+      },
+    ],
+  },
+  {
+    name: "Desserts",
+    sortOrder: 4,
+    items: [
+      { name: "Tiramisu", description: "Espresso-soaked ladyfingers & mascarpone", price: 8.99, featured: true, seed: "tiramisu" },
+      { name: "Chocolate Lava Cake", description: "Vanilla bean ice cream", price: 9.5, featured: false, seed: "lava-cake" },
+      { name: "Cheesecake", description: "New York style, berry compote", price: 8.5, featured: false, seed: "cheesecake" },
+    ],
+  },
+  {
+    name: "Drinks",
+    sortOrder: 5,
+    items: [
+      { name: "Fresh Lemonade", description: "House-made, mint optional", price: 4.99, featured: false, seed: "lemonade" },
+      { name: "Espresso", description: "Double shot", price: 3.5, featured: false, seed: "espresso" },
+      { name: "Craft Iced Tea", description: "Peach or raspberry", price: 3.99, featured: false, seed: "iced-tea" },
+    ],
+  },
+];
+
+const discounts = [
+  { code: "WELCOME10", description: "10% off your first order", type: "PERCENTAGE" as const, value: 10, minOrder: 15 },
+  { code: "SAVE5", description: "$5 off orders over $30", type: "FIXED" as const, value: 5, minOrder: 30 },
+  { code: "WEEKEND20", description: "20% off weekend orders", type: "PERCENTAGE" as const, value: 20, minOrder: 25 },
+];
+
+const users: { name: string; email: string; password: string; role: Role; phone?: string }[] = [
+  { name: "Restaurant Admin", email: "admin@restaurant.com", password: "admin123", role: "ADMIN", phone: "555-0100" },
+  { name: "Demo Guest", email: "guest@restaurant.com", password: "guest123", role: "USER", phone: "555-0101" },
+];
+
+async function main() {
+  for (const u of users) {
+    await prisma.user.upsert({
+      where: { email: u.email },
+      update: {},
+      create: {
+        name: u.name,
+        email: u.email,
+        password: await bcrypt.hash(u.password, 10),
+        role: u.role,
+        phone: u.phone ?? null,
+      },
+    });
+  }
+
+  for (const cat of menu) {
+    const category = await prisma.category.upsert({
+      where: { name: cat.name },
+      update: { sortOrder: cat.sortOrder },
+      create: { name: cat.name, sortOrder: cat.sortOrder },
+    });
+
+    for (const item of cat.items) {
+      const existing = await prisma.product.findFirst({
+        where: { name: item.name, categoryId: category.id },
+      });
+      if (existing) {
+        await prisma.product.update({
+          where: { id: existing.id },
+          data: {
+            description: item.description,
+            price: item.price,
+            imageUrl: itemImage(item),
+            isFeatured: item.featured,
+            isAvailable: true,
+          },
+        });
+      } else {
+        await prisma.product.create({
+          data: {
+            name: item.name,
+            description: item.description,
+            price: item.price,
+            imageUrl: itemImage(item),
+            categoryId: category.id,
+            isFeatured: item.featured,
+            isAvailable: true,
+          },
+        });
+      }
+    }
+  }
+
+  for (const d of discounts) {
+    await prisma.discount.upsert({
+      where: { code: d.code },
+      update: {
+        description: d.description,
+        type: d.type,
+        value: d.value,
+        minOrder: d.minOrder,
+        isActive: true,
+      },
+      create: {
+        code: d.code,
+        description: d.description,
+        type: d.type,
+        value: d.value,
+        minOrder: d.minOrder,
+        isActive: true,
+      },
+    });
+  }
+
+  console.log("Seed complete:");
+  console.log("  Admin: admin@restaurant.com / admin123");
+  console.log("  User:  guest@restaurant.com / guest123");
+  console.log(`  ${menu.reduce((n, c) => n + c.items.length, 0)} menu items, ${discounts.length} discount codes`);
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  })
+  .finally(() => prisma.$disconnect());
