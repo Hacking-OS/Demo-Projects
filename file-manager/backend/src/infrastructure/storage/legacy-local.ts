@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { config } from "../config.js";
-import type { FileRecord } from "../types.js";
+import { config } from "../../config.js";
+import type { FileRecord } from "../../types.js";
 
 const sanitizeName = (name: string): string => {
   const base = path.basename(name);

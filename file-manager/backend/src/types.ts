@@ -1,9 +1,9 @@
 export type StorageProvider = "local" | "google";
 
-export type FileRecord = {
+export interface FileRecord {
   id: string;
   name: string;
   size: number;
   updatedAt: string;
   provider: StorageProvider;
-};
+}

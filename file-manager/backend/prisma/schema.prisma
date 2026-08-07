@@ -1,0 +1,307 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  LOCKED
+  SUSPENDED
+  DELETED
+}
+
+enum FileStatus {
+  ACTIVE
+  LOCKED
+  ARCHIVED
+}
+
+enum StorageProviderType {
+  LOCAL
+  GOOGLE_DRIVE
+  S3
+  AZURE_BLOB
+  GCS
+  MINIO
+}
+
+enum UploadSessionStatus {
+  PENDING
+  COMPLETE
+  EXPIRED
+  CANCELLED
+}
+
+enum AuditAction {
+  LOGIN
+  LOGOUT
+  LOGIN_FAILED
+  UPLOAD
+  DOWNLOAD
+  DELETE
+  RESTORE
+  RENAME
+  MOVE
+  COPY
+  PERMISSION_DENIED
+  PERMISSION_CHANGE
+  ROLE_CHANGE
+  SHARE
+  CONFIG_CHANGE
+}
+
+enum ResourceType {
+  USER
+  FOLDER
+  FILE
+  ROLE
+  PERMISSION
+  SYSTEM
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Char(36)
+  name        String           @unique @db.VarChar(50)
+  description String?          @db.VarChar(255)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  users       User[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Char(36)
+  code        String           @unique @db.VarChar(100)
+  description String?          @db.VarChar(255)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id") @db.Char(36)
+  permissionId String     @map("permission_id") @db.Char(36)
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model Department {
+  id          String   @id @default(uuid()) @db.Char(36)
+  name        String   @unique @db.VarChar(100)
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  users       User[]
+
+  @@map("departments")
+}
+
+model User {
+  id                String         @id @default(uuid()) @db.Char(36)
+  email             String         @unique @db.VarChar(255)
+  passwordHash      String         @map("password_hash") @db.VarChar(255)
+  name              String         @db.VarChar(100)
+  roleId            String         @map("role_id") @db.Char(36)
+  departmentId      String?        @map("department_id") @db.Char(36)
+  status            UserStatus     @default(ACTIVE)
+  storageQuotaBytes BigInt         @default(10737418240) @map("storage_quota_bytes")
+  storageUsedBytes  BigInt         @default(0) @map("storage_used_bytes")
+  failedLoginCount  Int            @default(0) @map("failed_login_count")
+  lockedUntil       DateTime?      @map("locked_until")
+  timezone          String         @default("UTC") @db.VarChar(50)
+  language          String         @default("en") @db.VarChar(10)
+  darkMode          Boolean        @default(false) @map("dark_mode")
+  profilePictureUrl String?        @map("profile_picture_url") @db.VarChar(500)
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+  deletedAt         DateTime?      @map("deleted_at")
+  createdById       String?        @map("created_by_id") @db.Char(36)
+  role              Role           @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  department        Department?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  folders           Folder[]       @relation("FolderOwner")
+  files             File[]         @relation("FileOwner")
+  refreshTokens     RefreshToken[]
+  auditLogs         AuditLog[]     @relation("AuditUser")
+  uploadSessions    UploadSession[]
+  favorites         Favorite[]
+
+  @@index([roleId])
+  @@index([departmentId])
+  @@index([status])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Char(36)
+  token     String   @unique @db.VarChar(500)
+  userId    String   @map("user_id") @db.Char(36)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  revokedAt DateTime? @map("revoked_at")
+  userAgent String?  @map("user_agent") @db.VarChar(500)
+  ipAddress String?  @map("ip_address") @db.VarChar(45)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Folder {
+  id          String    @id @default(uuid()) @db.Char(36)
+  name        String    @db.VarChar(255)
+  parentId    String?   @map("parent_id") @db.Char(36)
+  ownerId     String    @map("owner_id") @db.Char(36)
+  path        String    @db.VarChar(2000)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+  deletedById String?   @map("deleted_by_id") @db.Char(36)
+  parent      Folder?   @relation("FolderHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  children    Folder[]  @relation("FolderHierarchy")
+  owner       User      @relation("FolderOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  files       File[]
+
+  @@index([parentId, name, ownerId])
+  @@index([parentId])
+  @@index([ownerId, deletedAt])
+  @@index([path(length: 255)])
+  @@map("folders")
+}
+
+model File {
+  id            String              @id @default(uuid()) @db.Char(36)
+  name          String              @db.VarChar(255)
+  folderId      String              @map("folder_id") @db.Char(36)
+  ownerId       String              @map("owner_id") @db.Char(36)
+  storageKey    String              @map("storage_key") @db.VarChar(500)
+  storageProvider StorageProviderType @default(LOCAL) @map("storage_provider")
+  mimeType      String              @map("mime_type") @db.VarChar(255)
+  extension     String?             @db.VarChar(50)
+  sizeBytes     BigInt              @map("size_bytes")
+  sha256        String              @db.VarChar(64)
+  status        FileStatus          @default(ACTIVE)
+  versionNumber Int                 @default(1) @map("version_number")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+  deletedAt     DateTime?           @map("deleted_at")
+  deletedById   String?             @map("deleted_by_id") @db.Char(36)
+  createdById   String?             @map("created_by_id") @db.Char(36)
+  modifiedById  String?             @map("modified_by_id") @db.Char(36)
+  folder        Folder              @relation(fields: [folderId], references: [id], onDelete: Restrict)
+  owner         User                @relation("FileOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  versions      FileVersion[]
+  tags          FileTag[]
+  favorites     Favorite[]
+
+  @@index([folderId, deletedAt])
+  @@index([ownerId, deletedAt])
+  @@index([name])
+  @@index([extension])
+  @@index([sha256])
+  @@map("files")
+}
+
+model FileVersion {
+  id            String   @id @default(uuid()) @db.Char(36)
+  fileId        String   @map("file_id") @db.Char(36)
+  versionNumber Int      @map("version_number")
+  storageKey    String   @map("storage_key") @db.VarChar(500)
+  sizeBytes     BigInt   @map("size_bytes")
+  sha256        String   @db.VarChar(64)
+  comment       String?  @db.VarChar(500)
+  createdById   String?  @map("created_by_id") @db.Char(36)
+  createdAt     DateTime @default(now()) @map("created_at")
+  file          File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([fileId, versionNumber])
+  @@index([fileId])
+  @@map("file_versions")
+}
+
+model Tag {
+  id        String    @id @default(uuid()) @db.Char(36)
+  name      String    @unique @db.VarChar(100)
+  color     String?   @db.VarChar(20)
+  createdAt DateTime  @default(now()) @map("created_at")
+  files     FileTag[]
+
+  @@map("tags")
+}
+
+model FileTag {
+  fileId String @map("file_id") @db.Char(36)
+  tagId  String @map("tag_id") @db.Char(36)
+  file   File   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([fileId, tagId])
+  @@map("file_tags")
+}
+
+model Favorite {
+  id        String   @id @default(uuid()) @db.Char(36)
+  userId    String   @map("user_id") @db.Char(36)
+  fileId    String   @map("file_id") @db.Char(36)
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  file      File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fileId])
+  @@map("favorites")
+}
+
+model UploadSession {
+  id           String              @id @default(uuid()) @db.Char(36)
+  userId       String              @map("user_id") @db.Char(36)
+  fileName     String              @map("file_name") @db.VarChar(255)
+  folderId     String              @map("folder_id") @db.Char(36)
+  mimeType     String              @map("mime_type") @db.VarChar(255)
+  totalSize    BigInt              @map("total_size")
+  uploadedSize BigInt              @default(0) @map("uploaded_size")
+  totalChunks  Int                 @map("total_chunks")
+  sha256       String?             @db.VarChar(64)
+  status       UploadSessionStatus @default(PENDING)
+  storageKey   String              @map("storage_key") @db.VarChar(500)
+  expiresAt    DateTime            @map("expires_at")
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@index([expiresAt])
+  @@map("upload_sessions")
+}
+
+model AuditLog {
+  id           String       @id @default(uuid()) @db.Char(36)
+  userId       String?      @map("user_id") @db.Char(36)
+  action       AuditAction
+  resourceType ResourceType @map("resource_type")
+  resourceId   String?      @map("resource_id") @db.Char(36)
+  ipAddress    String?      @map("ip_address") @db.VarChar(45)
+  userAgent    String?      @map("user_agent") @db.VarChar(500)
+  oldValue     Json?        @map("old_value")
+  newValue     Json?        @map("new_value")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  user         User?        @relation("AuditUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([resourceType, resourceId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
